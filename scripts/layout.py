@@ -3,7 +3,7 @@
 import io
 from pathlib import Path
 
-from validate import PROFILE, SIZES, S  # isort: skip
+from validate import COVER_BOTTOM_Y, COVER_SPLIT_Y, PROFILE, SIZES, S  # isort: skip
 import numpy as np  # isort: skip
 from PIL import Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
 
@@ -278,14 +278,14 @@ def render(cfg):
             cfg["cover_bottom"],
             cfg.get("cover_bottom_box", [288, 1652, 688, 1744]),
             1650,
-            1698,
+            COVER_BOTTOM_Y,
         )
     if art.getchannel("A").crop((189, 363, 863, 602)).getbbox():
         risks.append("图案与昵称或祝福语区域相交，请目检")
     # Assign each pixel to only one layer; curved corners and belt stay in overlay.
     front = art.copy()
     inside = Image.new("RGBA", art.size)
-    region = (48, 155, 1005, 1263)
+    region = (S["cover"][0], COVER_SPLIT_Y, S["cover"][2], 1263)
     inside.paste(art.crop(region), region)
     front.paste((0, 0, 0, 0), region)
     cover = Image.alpha_composite(bg, inside.crop(S["cover"]))

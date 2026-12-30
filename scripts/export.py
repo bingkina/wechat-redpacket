@@ -11,7 +11,7 @@ from pathlib import Path
 from layout import render
 from PIL import Image
 from preview import preview
-from validate import ASSETS, SIZES, S, check, check_assets, digest, encode
+from validate import ASSETS, SIZES, S, check, check_assets, digest, encode, ornament_issues, EDGE_REGIONS
 
 FILES = [
     "sheet",
@@ -106,6 +106,15 @@ def prepare(config):
             info[key] = meta
             with Image.open(upload / meta["file"]) as packed:
                 images[key] = packed.convert("RGBA")
+        for key in EDGE_REGIONS:
+            issues = ornament_issues(key, images[key])
+            if issues:
+                info[key]["state"] = "仅供对比"
+                notes.append("仅供对比，禁止导出：" + "，".join(issues) + "，请补齐后重新预览")
+            elif key == "封面挂件":
+                notes.append("封面挂件四边连通、两上角覆盖通过，请放大检查四角衔接是否自然")
+            else:
+                notes.append("气泡挂件上下装饰通过，请检查发送和接收视角")
         preview(out / "02-效果预览", images, cfg, original)
         report = [
             "微信红包封面 · 本地文件检查",
@@ -173,6 +182,13 @@ def deliver(config, version, dest):
         raise ValueError("设计、原图或候选文件已变更，请重新预览确认")
     for key in SIZES:
         check(key, (out / "01-上传素材" / data["meta"][key]["file"]).read_bytes())
+    # Older cached previews may predate the corner and edge requirements.
+    issues = []
+    for key in EDGE_REGIONS:
+        with Image.open(out / "01-上传素材" / data["meta"][key]["file"]) as overlay:
+            issues.extend(ornament_issues(key, overlay.convert("RGBA")))
+    if issues:
+        raise ValueError("，".join(issues) + "，请补齐后重新预览确认")
     if dest.suffix.lower() != ".zip":
         raise ValueError("请指定新的 ZIP 文件名")
     dest.parent.mkdir(parents=True, exist_ok=True)

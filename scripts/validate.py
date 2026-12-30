@@ -9,7 +9,7 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parents[1] / "assets" / "20261130"
 sys.path.insert(0, str(ASSETS.parents[1] / ".runtime"))
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 S = json.loads((ASSETS / "layout.json").read_text())
 
@@ -35,6 +35,94 @@ SIZES = {
     "红包详情图": boxsize(S["cover"]),
 }
 PROFILE = (ASSETS / "sRGB.icc").read_bytes()
+
+
+# The cover artwork moves to the base layer below the rounded top corners.
+COVER_SPLIT_Y = 155
+
+
+def exposed_corners(overlay):
+    left, top, right, _ = S["cover"]
+    alpha = overlay.getchannel("A")
+    gaps = []
+    for side, x in (("左上角", left), ("右上角", right - 80)):
+        region = alpha.crop((x, top, x + 80, COVER_SPLIT_Y))
+        if region.getextrema()[0] < 255:
+            gaps.append(side)
+    return "、".join(gaps)
+
+
+SIDE_END_Y = 1650
+COVER_BOTTOM_Y = 1698
+left, top, right, _ = S["cover"]
+width, height = SIZES["封面挂件"]
+bw, bh = SIZES["气泡挂件"]
+EDGE_REGIONS = {
+    "封面挂件": {
+        "上": (0, 0, width, top),
+        "下": (0, COVER_BOTTOM_Y, width, height),
+        "左": (0, COVER_SPLIT_Y, left, SIDE_END_Y),
+        "右": (right, COVER_SPLIT_Y, width, SIDE_END_Y),
+    },
+    "气泡挂件": {
+        "上": (0, 0, bw, S["forbidden"][1]),
+        "下": (0, S["forbidden"][3], bw, bh),
+    },
+}
+
+
+def frame_issues(alpha):
+    """Follow each corner through its own side, without a detour via the other."""
+    mid = width // 2
+    visible = np.asarray(alpha) > 48
+    # Only the outer rails count between the top and bottom ornaments.
+    visible[COVER_SPLIT_Y:SIDE_END_Y, left:right] = False
+    issues = []
+    joins = []
+    for side, start, end, anchor in (
+        ("左", 0, mid + 1, left),
+        ("右", mid, width, right - 1),
+    ):
+        half = Image.fromarray(visible[:, start:end].astype("uint8")).copy()
+        seed = (anchor - start, top)
+        if not half.getpixel(seed):
+            # The separate corner check already reports this gap.
+            return issues
+        ImageDraw.floodfill(half, seed, 2)
+        reached = np.asarray(half) == 2
+        joins.append(reached[:, mid - start])
+        if not reached[:top].any():
+            issues.append(f"封面挂件{side}侧未接入顶部造型")
+        if not reached[COVER_BOTTOM_Y:].any():
+            stop = int(np.flatnonzero(reached.any(axis=1))[-1])
+            issues.append(f"封面挂件{side}侧在 y={stop} 后断开，未贯通到底部")
+    if not issues:
+        # Both paths must meet on the same pixels, not merely reach the centre.
+        common = joins[0] & joins[1]
+        if not common[:COVER_SPLIT_Y].any():
+            issues.append("封面挂件顶部未连通左右两侧")
+        if not common[SIDE_END_Y:].any():
+            issues.append("封面挂件底部未连通左右两侧")
+    return issues
+
+
+def ornament_issues(key, overlay):
+    issues = []
+    if key == "封面挂件":
+        gaps = exposed_corners(overlay)
+        if gaps:
+            issues.append(f"封面挂件{gaps}未完全覆盖")
+    alpha = overlay.getchannel("A")
+    missing = []
+    for side, box in EDGE_REGIONS[key].items():
+        # Ignore faint resampling halos and isolated specks.
+        if np.count_nonzero(np.asarray(alpha.crop(box)) > 48) < 64:
+            missing.append(side)
+    if missing:
+        issues.append(key + "缺少可见装饰（" + "、".join(missing) + "）")
+    if key == "封面挂件" and not issues:
+        issues.extend(frame_issues(alpha))
+    return issues
 
 
 def check(key, data):
