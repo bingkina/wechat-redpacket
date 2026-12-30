@@ -1,0 +1,113 @@
+"""Render only decoded candidates, with local PSD UI layers confined to preview."""
+
+from layout import fit, font
+from PIL import Image, ImageChops, ImageDraw
+from validate import ASSETS, S, check_assets
+
+
+def asset(name):
+    return Image.open(ASSETS / (name + ".png")).convert("RGBA")
+
+
+def scenes(images, crop):
+    check_assets()
+    base = Image.new("RGBA", S["frame"])
+    base.alpha_composite(images["封面图"], S["cover"][:2])
+    base.putalpha(
+        ImageChops.multiply(base.getchannel("A"), asset("shape").getchannel("A"))
+    )
+    base.alpha_composite(asset("belt"))
+    base.alpha_composite(images["封面挂件"])
+    views = {"整体造型": base.copy()}
+    base.alpha_composite(asset("controls"))
+    views["拆红包"] = base
+    if (
+        not (0 <= crop[0] < crop[2] <= 957 and 0 <= crop[1] < crop[3] <= 1278)
+        or abs((crop[2] - crop[0]) / (crop[3] - crop[1]) - 720 / 264) > 0.01
+    ):
+        raise ValueError("气泡取景须在封面内，宽高比约 720:264")
+    cut = images["封面图"].crop(crop).resize((720, 264), Image.Resampling.LANCZOS)
+    for i, k in enumerate(["发送", "接收"]):
+        chat = Image.new("RGBA", S["bubble"])
+        chat.alpha_composite(cut, S["background"][:2])
+        chat.putalpha(
+            ImageChops.multiply(
+                chat.getchannel("A"), asset("clip" + str(i)).getchannel("A")
+            )
+        )
+        chat.alpha_composite(asset("chat" + str(i)))
+        chat.alpha_composite(images["气泡挂件"], S["patch"][:2])
+        views[k] = chat
+    for i, k in enumerate(["详情展开前", "详情展开后"]):
+        d = Image.new("RGBA", S["detail"], "white")
+        d.alpha_composite(images["红包详情图"], (0, S["offsets"][i]))
+        d.alpha_composite(asset("ui" + str(i)))
+        views[k] = d
+    return views
+
+
+def board(items, title, cols, path, ft=None):
+    w, h = 420, 660
+    rows = (len(items) + cols - 1) // cols
+    out = Image.new("RGB", (cols * w + 48, rows * h + 134), "#F8F4EC")
+    draw = ImageDraw.Draw(out)
+    draw.text((40, 28), title, font=font(36, ft), fill="#522719")
+    draw.text(
+        (41, 82),
+        "本地模拟   /   请核对轮廓、文字与裁切，实际效果以微信预览为准",
+        font=font(19, ft),
+        fill="#855D4B",
+    )
+    for j, (k, v) in enumerate(items.items()):
+        x = 24 + j % cols * w
+        y = 128 + j // cols * h
+        draw.rounded_rectangle(
+            (x + 9, y, x + w - 9, y + h - 20),
+            22,
+            fill="#EDE7DD" if j % 2 == 0 else "#DFD9D0",
+        )
+        draw.text(
+            (x + w // 2, y + 38), k, font=font(23, ft), anchor="mm", fill="#522719"
+        )
+        piece = fit(v, w - 52, h - 116)
+        out.paste(
+            piece,
+            (x + (w - piece.width) // 2, y + 64 + (h - 96 - piece.height) // 2),
+            piece.getchannel("A"),
+        )
+    out.save(path)
+
+
+def preview(folder, images, cfg, original):
+    folder.mkdir()
+    views = scenes(images, cfg["crop"])
+    for k, v in views.items():
+        v.save(folder / (k + ".png"))
+    board(views, "微信红包   /   静态封面预览", 3, folder / "总览.png", cfg.get("font"))
+    if original:
+        pairs = {}
+        for name, raw in original.items():
+            if name == "气泡原稿":
+                old = scenes(dict(images, 气泡挂件=raw), cfg["crop"])["接收"]
+                new = views["接收"]
+            elif name == "腰封原稿":
+                old = scenes(dict(images, 封面挂件=raw), cfg["crop"])["拆红包"]
+                new = views["拆红包"]
+            else:
+                old, new = raw, views["拆红包"]
+            pairs[name + " · 仅参考"] = old
+            pairs[name[:-2] + "适配 · 待确认"] = new
+        board(
+            pairs,
+            "越界对照   /   原稿与适配版",
+            2,
+            folder / "越界对比.png",
+            cfg.get("font"),
+        )
+    mats = {}
+    for key in ["封面挂件", "气泡挂件"]:
+        for col, l in [("#191919", "深底"), ("#FFFFFF", "浅底")]:
+            mat = Image.new("RGBA", images[key].size, col)
+            mat.alpha_composite(images[key])
+            mats[key + " · " + l] = mat
+    board(mats, "透明边缘检查", 2, folder / "边缘检查.png", cfg.get("font"))

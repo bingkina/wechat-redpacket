@@ -1,0 +1,297 @@
+"""Place transparent artwork once in template coordinates, then split by visibility."""
+
+import io
+from pathlib import Path
+
+from validate import PROFILE, SIZES, S  # isort: skip
+import numpy as np  # isort: skip
+from PIL import Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
+
+
+def read(path):
+    with Image.open(path) as src:
+        img = ImageOps.exif_transpose(src).convert("RGBA")
+        profile = src.info.get("icc_profile")
+        if profile:
+            img = ImageCms.profileToProfile(
+                img,
+                ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+                ImageCms.ImageCmsProfile(io.BytesIO(PROFILE)),
+                outputMode="RGBA",
+            )
+        img.info.clear()
+        return img
+
+
+def trim(im):
+    alpha = im.getchannel("A")
+    if alpha.getextrema()[0] > 10:
+        raise ValueError("主体需要透明背景，请重新生成透明 PNG")
+    bounds = alpha.point(lambda v: 255 if v > 10 else 0).getbbox()
+    if not bounds:
+        raise ValueError("主体没有可见内容")
+    return im.crop(bounds)
+
+
+def font(n, path=None):
+    for f in [
+        path,
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+    ]:
+        if f and Path(f).is_file():
+            return ImageFont.truetype(str(f), n)
+    raise ValueError("请通过 font 指定中文字体文件")
+
+
+def fit(img, w, h):
+    return ImageOps.contain(img, (w, h), Image.Resampling.LANCZOS)
+
+
+def place(dst, im, box):
+    x, y, r, b = box
+    tile = fit(im, r - x, b - y)
+    dst.alpha_composite(
+        tile, (x + (r - x - tile.width) // 2, y + (b - y - tile.height) // 2)
+    )
+
+
+def backdrop(cfg):
+    size = SIZES["封面图"]
+    if cfg.get("background"):
+        bg = ImageOps.fit(read(cfg["background"]), size)
+        if bg.getchannel("A").getextrema()[0] != 255:
+            raise ValueError("背景图须铺满画布")
+        return bg
+    dark = ImageColor.getrgb(cfg.get("dark", "#92142B"))
+    light = ImageColor.getrgb(cfg.get("light", "#F74929"))
+    bg = ImageOps.colorize(
+        Image.linear_gradient("L").resize(size), dark, light
+    ).convert("RGBA")
+    draw = ImageDraw.Draw(bg)
+    for x, y, r in [
+        (87, 382, 9),
+        (861, 542, 14),
+        (133, 754, 18),
+        (725, 123, 8),
+        (775, 962, 13),
+        (181, 194, 13),
+        (850, 813, 7),
+        (151, 553, 6),
+    ]:
+        draw.polygon(
+            [
+                (x, y - r),
+                (x + 3, y - 3),
+                (x + r, y),
+                (x + 3, y + 3),
+                (x, y + r),
+                (x - 3, y + 3),
+                (x - r, y),
+                (x - 3, y - 3),
+            ],
+            fill="#FFCE77",
+        )
+    return bg
+
+
+def constrain(layer, rect):
+    # Fit an overflowing box without cutting off ears or other salient features.
+    x, y, r, b = rect
+    inner = layer.crop(layer.getbbox())
+    out = Image.new("RGBA", layer.size)
+    place(out, inner, (x, y, r, b))
+    return out
+
+
+def align_sides(art, end):
+    """Adjust the two outer template columns, keeping the central artwork at 1:1."""
+    left, top, right, _ = S['cover']
+    rail=260
+    end=min(end,1263)
+    if end<=top:
+        raise ValueError('整体图没有覆盖封面')
+    opacity=np.asarray(art.getchannel('A'))[:end]
+    for mirror,margin in [(False,left),(True,art.width-right)]:
+        col=opacity[:,::-1] if mirror else opacity
+        solid=col[:,:rail]>=242
+        if not solid[top:].any(axis=1).all():
+            raise ValueError('两侧轮廓不连续，需补齐原稿或关闭 edge_fit')
+        gaps=solid.argmax(axis=1)
+        if gaps[top:].max()>margin+100:
+            raise ValueError('两侧缺口过宽，需重新安排主视觉')
+        # Give the artwork bleed on both sides of the fixed WeChat plate.
+        # Smoothly compress excess margin. Preserve the ear tips above the plate.
+        shifts = np.logaddexp(0, (gaps.astype(float)-margin+16)/10)*10
+        shifts[:top] = shifts[top]
+        cuts = np.rint(shifts*rail/(rail-np.minimum(gaps,rail//2)+shifts))
+        cuts[:top] = cuts[top]
+        kernel=np.hanning(17)
+        cuts=np.convolve(np.pad(cuts,8,mode='edge'),kernel/kernel.sum(),mode='valid')
+        for y,cut in enumerate(cuts):
+            cut=round(cut)
+            if not cut:
+                continue
+            x=art.width-rail if mirror else 0
+            row=art.crop((x,y,x+rail,y+1))
+            if mirror:
+                row=row.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            # Align the outer edge to the template, tapering to zero displacement at the inner anchor.
+            tile=row.crop((cut,0,rail,1)).resize((rail,1),Image.Resampling.LANCZOS)
+            if mirror:
+                tile=tile.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            art.paste(tile,(x,y))
+    rim=np.asarray(art.getchannel('A'))[top:end,[left,right-1]]
+    if (rim<220).any():
+        raise ValueError('适配后仍有露底风险，请检查轮廓')
+
+
+def render(cfg):
+    for field in ("peek", "bubble_peek"):
+        if not 0 < cfg.get(field, 0.42) <= 1:
+            raise ValueError("探头裁切比例应在 0 到 1 之间")
+    if cfg.get("sheet"):
+        sheet = read(cfg["sheet"])
+        split = cfg.get("split", sheet.width // 2)
+        if (
+            not 0 < split < sheet.width
+            or sheet.getchannel("A")
+            .crop((split - 1, 0, split + 1, sheet.height))
+            .getextrema()[1]
+            > 10
+        ):
+            raise ValueError("分割线穿过主体，请指定透明间隙内的 split")
+        hero = trim(sheet.crop((0, 0, split, sheet.height)))
+        detail = trim(sheet.crop((split, 0, sheet.width, sheet.height)))
+    else:
+        hero, detail = [trim(read(cfg[k])) for k in ("hero", "detail")]
+    if cfg.get("hero_override"):
+        hero = trim(read(cfg["hero_override"]))
+    if cfg.get("detail_override"):
+        detail = trim(read(cfg["detail_override"]))
+    bg = backdrop(cfg)
+    art = Image.new("RGBA", S["frame"])
+    original = {}
+    risks = []
+
+    def mount(obj, box, key):
+        x, y, r, b = box
+        tile = fit(obj, r - x, b - y)
+        left = x + (r - x - tile.width) // 2
+        top = y + (b - y - tile.height) // 2
+        if (
+            left < 0
+            or top < 0
+            or left + tile.width > art.width
+            or top + tile.height > art.height
+        ):
+            original[key + "原稿"] = tile
+            risks.append(key + "超出画布，已缩放至画布内")
+            place(
+                art, obj, (max(0, x), max(0, y), min(r, art.width), min(b, art.height))
+            )
+        else:
+            art.alpha_composite(tile, (left, top))
+
+    if cfg.get("full"):
+        obj = trim(read(cfg["full"]))
+        if "bands" in cfg:
+            sy = dy = 0
+            for ratio, by in cfg["bands"] + [[1, cfg.get("height", 1300)]]:
+                ey = round(obj.height * ratio)
+                if not sy < ey <= obj.height or not dy < by <= 1746:
+                    raise ValueError("分段坐标必须递增")
+                part = obj.crop((0, sy, obj.width, ey))
+                art.alpha_composite(
+                    part.resize((1053, by - dy), Image.Resampling.LANCZOS), (0, dy)
+                )
+                sy, dy = ey, by
+            if cfg.get("edge_fit"):
+                align_sides(art,dy)
+            else:
+                left,top,right,_=S['cover']
+                sides=np.asarray(art.getchannel('A'))[top:min(dy,1263),[left,right-1]]
+                if (sides<220).any():
+                    risks.append('主视觉侧边有露底风险，请核对耳根和两侧直边，连续轮廓可启用 edge_fit')
+        else:
+            mount(obj, cfg.get("full_box", [0, 0, 1053, 1300]), "整体")
+    else:
+        mount(hero, cfg.get("hero_box", [32, 613, 1021, 1232]), "主体")
+        crest = (
+            trim(read(cfg["crest"]))
+            if cfg.get("crest")
+            else hero.crop((0, 0, hero.width, int(hero.height * cfg.get("peek", 0.42))))
+        )
+        mount(crest, cfg.get("crest_box", [45, 4, 1008, 337]), "顶部")
+    if cfg.get("decoration"):
+        dec = read(cfg["decoration"])
+        if dec.size != art.size or dec.getchannel("A").getextrema()[0] != 0:
+            raise ValueError("装饰层须为 1053×1746 透明画布")
+        art.alpha_composite(dec)
+    if cfg.get("label"):
+        draw = ImageDraw.Draw(art)
+        x, y = cfg.get("text_xy", [526, 690])
+        f = font(cfg.get("font_size", 54), cfg.get("font"))
+        rect = draw.textbbox((x, y), cfg["label"], font=f, anchor="mm")
+        if rect[0] < 0 or rect[1] < 0 or rect[2] > art.width or rect[3] > art.height:
+            raise ValueError("祝福语超出画布，请调整字号或位置")
+        draw.text(
+            (x, y), cfg["label"], font=f, anchor="mm", fill=cfg.get("ink", "#FFE9A5")
+        )
+    if art.getchannel("A").crop((144, 1326, 909, 1650)).getbbox():
+        original["腰封原稿"] = art.copy()
+        if cfg.get("full"):
+            art.paste((0, 0, 0, 0), (144, 1326, 909, 1650))
+        else:
+            art = constrain(art, (0, 0, 1053, 1326))
+        risks.append("原稿进入腰封保守避让区，适配版已避开该区")
+    if art.getchannel("A").crop((189, 363, 863, 602)).getbbox():
+        risks.append("图案与昵称或祝福语区域相交，请目检")
+    # Assign each pixel to only one layer; curved corners and belt stay in overlay.
+    front = art.copy()
+    inside = Image.new("RGBA", art.size)
+    region = (48, 155, 1005, 1263)
+    inside.paste(art.crop(region), region)
+    front.paste((0, 0, 0, 0), region)
+    cover = Image.alpha_composite(bg, inside.crop(S["cover"]))
+    if not front.getbbox():
+        raise ValueError("没有可见的外延挂件，请提供顶部造型")
+    bubble = Image.new("RGBA", SIZES["气泡挂件"])
+    if cfg.get("bubble"):
+        bubble = read(cfg["bubble"])
+        if bubble.size != SIZES["气泡挂件"]:
+            raise ValueError("自定气泡挂件应为 480 × 384")
+        if bubble.getchannel("A").crop(S["forbidden"]).getbbox():
+            original["气泡原稿"] = bubble
+            bubble = constrain(bubble, (0, 0, 480, 96))
+            risks.append("气泡中间禁区有像素，已将图案适配至顶部")
+    else:
+        head = hero.crop(
+            (0, 0, hero.width, int(hero.height * cfg.get("bubble_peek", 0.42)))
+        )
+        top = fit(head, 480, 96)
+        bubble.alpha_composite(top, ((480 - top.width) // 2, 96 - top.height))
+        if cfg.get("bottom"):
+            place(bubble, trim(read(cfg["bottom"])), (0, 312, 480, 384))
+    back = backdrop(cfg)
+    db = cfg.get("detail_box", [30, 340, 927, 1240])
+    if not 0 <= db[0] < db[2] <= 957 or not 0 <= db[1] < db[3] <= 1278:
+        raise ValueError("详情框超出图像")
+    place(back, detail, db)
+    if cfg.get("detail_page"):
+        back = ImageOps.fit(read(cfg["detail_page"]), back.size)
+        if back.getchannel("A").getextrema()[0] != 255:
+            raise ValueError("独立详情整图须为不透明画面")
+    return (
+        {"封面图": cover, "封面挂件": front, "气泡挂件": bubble, "红包详情图": back},
+        risks,
+        original,
+    )
+
+## 底部造型
+
+有尾巴、流苏或叶片等自然延伸时，同步使用两处底边。用 cover_bottom 指向独立透明装饰，用 bottom 指向气泡下方装饰，可复用同一张透明图。封面装饰框 cover_bottom_box 默认 [288,1652,688,1744]，可向两侧调整。气泡显式指定 bubble_bottom_box 为 [100,312,380,382]，即使提供自定义 bubble 也能叠加。未指定此框时保留旧版气泡排法。
+ 
+封面挂件只用底部 96 像素，在 y=1698 附近跨过底边。气泡挂件限定 y≥312，底边在 y=324。两处装饰都要连住底边并有一部分向外露出，检查压缩后透明区以及发送和接收视角。细长装饰若悬空，调低框的下界数值使中心靠近底边。不要在主图或详情图重复绘制尾巴。

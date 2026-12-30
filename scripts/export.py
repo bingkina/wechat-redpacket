@@ -1,0 +1,206 @@
+"""Two explicit steps. A preview ID binds acceptance to exact input and output bytes."""
+
+import argparse
+import hashlib
+import json
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+
+from layout import render
+from PIL import Image
+from preview import preview
+from validate import ASSETS, SIZES, S, check, check_assets, digest, encode
+
+FILES = [
+    "sheet",
+    "hero",
+    "detail",
+    "hero_override",
+    "detail_override",
+    "full",
+    "crest",
+    "background",
+    "decoration",
+    "bubble",
+    "bottom",
+    "cover_bottom",
+    "detail_page",
+    "font",
+]
+OPTIONS = [
+    "cover_bottom_box",
+    "bubble_bottom_box",
+    "edge_fit",
+    "height",
+    "bands",
+    "split",
+    "peek",
+    "bubble_peek",
+    "dark",
+    "light",
+    "crop",
+    "hero_box",
+    "full_box",
+    "crest_box",
+    "detail_box",
+    "label",
+    "text_xy",
+    "font_size",
+    "ink",
+]
+
+
+def signature(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def source(config):
+    cfg = json.loads(config.read_text())
+    unknown = set(cfg) - set(FILES + OPTIONS)
+    if unknown:
+        raise ValueError("未知字段 " + str(unknown))
+    cfg.setdefault("crop", [0, 215, 957, 566])
+    sources = {"profile": digest(ASSETS / "sRGB.icc")}
+    for name in FILES:
+        if cfg.get(name):
+            path = (config.parent / cfg[name]).resolve()
+            cfg[name] = str(path)
+            sources[name] = digest(path)
+    return cfg, {
+        "config": cfg,
+        "inputs": sources,
+        "layout": digest(ASSETS / "layout.json"),
+    }
+
+
+def manifest(folder):
+    return {
+        p.relative_to(folder).as_posix(): digest(p)
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def prepare(config):
+    base = config.parent / ".wechat-redpacket"
+    base.mkdir(exist_ok=True)
+    current = base / (config.name + ".current")
+    current.unlink(missing_ok=True)
+    cfg, state = source(config)
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        out = Path(tmp) / "package"
+        upload = out / "01-上传素材"
+        upload.mkdir(parents=True)
+        masters = out / "03-高清母图"
+        masters.mkdir()
+        raw, notes, original = render(cfg)
+        info = {}
+        images = {}
+        for key, im in raw.items():
+            im.save(
+                masters / (key + ".png"), icc_profile=(ASSETS / "sRGB.icc").read_bytes()
+            )
+            meta = encode(upload, key, im)
+            info[key] = meta
+            with Image.open(upload / meta["file"]) as packed:
+                images[key] = packed.convert("RGBA")
+        preview(out / "02-效果预览", images, cfg, original)
+        report = [
+            "微信红包封面 · 本地文件检查",
+            "模板 " + S["version"],
+            "平台预览及审核均未验证。仅上传 01 目录中的四个文件。",
+        ]
+        for m in info.values():
+            report.append(
+                f"{m['file']}  {m['size'][0]}×{m['size'][1]}  {m['bytes']} B  {m['state']}  {m['encoding'] or '无损'}"
+            )
+        report += [
+            "气泡取景（左上与右下，单位 px） "
+            + str(cfg["crop"])
+            + "，请在平台按预览调整。",
+            "检查头像、文字、边缘与详情裁切。人物肖像、商标或他人作品请准备证明。",
+        ] + notes
+        (out / "检查报告.txt").write_text("\n".join(report) + "\n")
+        if source(config)[1] != state:
+            raise ValueError("输入已改变，请重新预览")
+        state.update(
+            files=manifest(out), meta=info, notes=notes, comparison=bool(original)
+        )
+        version = signature(state)
+        target = base / version
+        if target.exists():
+            if manifest(target / "package") != state["files"] or json.loads(
+                (target / "state.json").read_text()
+            ) != json.loads(json.dumps(state)):
+                raise ValueError(
+                    "同版本缓存发生变化，请移动该目录再重试 " + str(target)
+                )
+        else:
+            (Path(tmp) / "state.json").write_text(
+                json.dumps(state, ensure_ascii=False, indent=2)
+            )
+            Path(tmp).rename(target)
+        current.write_text(version)
+        print(
+            "\n".join(report),
+            "\n版本",
+            version,
+            "\n预览",
+            target / "package" / "02-效果预览",
+        )
+        return version
+
+
+def deliver(config, version, dest):
+    base = config.parent / ".wechat-redpacket"
+    if (
+        not version.isalnum()
+        or len(version) != 20
+        or version != (base / (config.name + ".current")).read_text()
+    ):
+        raise ValueError("仅允许确认当前预览版本")
+    check_assets()
+    folder = base / version
+    data = json.loads((folder / "state.json").read_text())
+    out = folder / "package"
+    if (
+        signature(data) != version
+        or any(data[k] != v for k, v in source(config)[1].items())
+        or manifest(out) != data["files"]
+    ):
+        raise ValueError("设计、原图或候选文件已变更，请重新预览确认")
+    for key in SIZES:
+        check(key, (out / "01-上传素材" / data["meta"][key]["file"]).read_bytes())
+    if dest.suffix.lower() != ".zip":
+        raise ValueError("请指定新的 ZIP 文件名")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent) as f:
+        with zipfile.ZipFile(f.name, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in data["files"]:
+                z.write(out / name, name)
+        with zipfile.ZipFile(f.name) as z:
+            for name, sha in data["files"].items():
+                if hashlib.sha256(z.read(name)).hexdigest() != sha:
+                    raise ValueError("打包时文件已变化")
+        os.link(f.name, dest)
+    print(dest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("preview").add_argument("config", type=Path)
+    p = sub.add_parser("export")
+    p.add_argument("config", type=Path)
+    p.add_argument("--confirmed", required=True)
+    p.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        if args.action == "preview":
+            prepare(args.config.resolve())
+        else:
+            deliver(args.config.resolve(), args.confirmed, args.out.resolve())
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))

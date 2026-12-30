@@ -1,0 +1,6 @@
+interface:
+  display_name: "微信异形红包"
+  short_description: "用描述或参考图制作静态异形红包，先看整套预览，确认后再导出"
+  default_prompt: "用 $wechat-redpacket 设计一套毛绒招财猫微信异形红包，先给我看预览。"
+policy:
+  allow_implicit_invocation: true

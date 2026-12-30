@@ -1,0 +1,61 @@
+{
+  "version": "20261130",
+  "sha256": "d4380a7dfb94ce10ce391bcaa2477779cce4f24c2593c1429b1070f817eb0d21",
+  "cover": [
+    48,
+    114,
+    1005,
+    1392
+  ],
+  "frame": [
+    1053,
+    1746
+  ],
+  "waist": [
+    144,
+    1326,
+    909,
+    1626
+  ],
+  "bubble": [
+    735,
+    384
+  ],
+  "background": [
+    15,
+    60,
+    735,
+    324
+  ],
+  "patch": [
+    243,
+    0,
+    723,
+    384
+  ],
+  "forbidden": [
+    0,
+    96,
+    480,
+    312
+  ],
+  "detail": [
+    957,
+    2071
+  ],
+  "offsets": [
+    -321,
+    0
+  ],
+  "layers": {
+    "belt.png": "56b7146299e3b90504f335f6fd7c69b8ee2d3d77c2addfe1a4ab6d9c6d0e2110",
+    "chat0.png": "3db79981886185ec1e73061607cca5761201a9871db4db07f32ed8cc76fc2d25",
+    "chat1.png": "0b671b7aa7d33674e5caffbb58d13f950f8adcb1fa24c10f013b8605dbf92fbb",
+    "clip0.png": "17cdce471e1b1327a7539d41f80d661d1def48feb91a1126f134b1b648e8bbe8",
+    "clip1.png": "90537b679910ae9eb99b7475c6d9ed1c71f394a7f133f517b61a8a05656b21bc",
+    "controls.png": "3c4572b99db23777fdcc0dddd948f413b1731a9dfe03859fd8b74ff20711dd81",
+    "shape.png": "14148c4c5e916392aa4b10105620da5d208f8f09a0227b07cfb3b659804423ee",
+    "ui0.png": "6cae622a90453800470fe296ddaeb2fd9f82f1ac829c2e13e084ba88bbe09fed",
+    "ui1.png": "6de5e8ecfff6018d1ff9e394ab9c32e257a26f3c5463d5a828edd439bef3af61"
+  }
+}
