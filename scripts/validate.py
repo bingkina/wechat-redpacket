@@ -83,6 +83,20 @@ def flat_stretch(offsets, span):
     return None
 
 
+def cover_bottom_notes(overlay):
+    """Prompt visual review of thin trim. Alpha alone cannot prove distortion."""
+    # Measure the central span only, excluding the thicker corner turns.
+    x0, _, x1, _ = S["waist"]
+    band = overlay.getchannel("A").crop((x0, SIDE_END_Y, x1, height))
+    thickness = np.median((np.asarray(band) > 48).sum(axis=0))
+    if thickness < (height - SIDE_END_Y) * 0.4:
+        return [
+            f"构图提醒：封面底饰每列可见高度中位数为 {thickness:g} px，"
+            "请对照原稿检查是否压扁。保留花朵和吊坠比例，用飘带或藤蔓补足宽度"
+        ]
+    return []
+
+
 def bubble_shape_notes(overlay):
     band = np.asarray(overlay.getchannel("A").crop(EDGE_REGIONS["气泡挂件"]["下"])) > 48
     # Scan upward from the bottom. Never join ornaments across transparent gaps.

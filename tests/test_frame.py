@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from validate import SIZES, ornament_issues, side_shape_notes, bubble_shape_notes, check
+from validate import SIZES, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, check
 from PIL import Image
 
 
@@ -20,6 +20,14 @@ class FrameTests(unittest.TestCase):
             (20, 1680, 1030, 1720),
         ):
             self.frame.paste("gold", box)
+
+    def test_thin_bottom_warns_even_with_large_corners_and_pendant(self):
+        self.assertEqual(cover_bottom_notes(self.frame), [])
+        self.frame.paste((0, 0, 0, 0), (144, 1680, 909, 1690))
+        self.frame.paste("gold", (490, 1650, 562, 1746))
+        self.assertEqual(ornament_issues("封面挂件", self.frame), [])
+        self.assertIn("30 px", cover_bottom_notes(self.frame)[0])
+
 
     def test_outer_margin_is_allowed(self):
         self.assertEqual(ornament_issues("封面挂件", self.frame), [])

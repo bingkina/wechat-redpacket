@@ -11,7 +11,7 @@ from pathlib import Path
 from layout import render
 from PIL import Image
 from preview import preview
-from validate import ASSETS, SIZES, S, check, check_assets, digest, encode, ornament_issues, side_shape_notes, bubble_shape_notes, EDGE_REGIONS
+from validate import ASSETS, SIZES, S, check, check_assets, digest, encode, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, EDGE_REGIONS
 
 FILES = [
     "sheet",
@@ -113,6 +113,7 @@ def prepare(config):
                 notes.append("仅供对比，禁止导出：" + "，".join(issues) + "，请补齐后重新预览")
             elif key == "封面挂件":
                 notes.extend(side_shape_notes(images[key]))
+                notes.extend(cover_bottom_notes(images[key]))
                 notes.append("封面挂件四边连通、两上角覆盖通过，请放大检查四角衔接是否自然")
             else:
                 notes.extend(bubble_shape_notes(images[key]))
