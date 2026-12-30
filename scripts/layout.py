@@ -58,6 +58,37 @@ def place(dst, im, box):
     )
 
 
+def chat_cover(cfg, cover):
+    size = SIZES["气泡封面"]
+    if cfg.get("bubble_cover"):
+        image = ImageOps.fit(read(cfg["bubble_cover"]), size, Image.Resampling.LANCZOS)
+        if image.getchannel("A").getextrema()[0] != 255:
+            raise ValueError("气泡封面须为不透明底图")
+        return image
+
+    box = cfg["crop"]
+    x, y, right, bottom = box
+    if not (0 <= x < right <= cover.width and 0 <= y < bottom <= cover.height):
+        raise ValueError("气泡取景须在封面内")
+    if abs((right - x) / (bottom - y) - size[0] / size[1]) > 0.01:
+        raise ValueError("气泡取景宽高比须约为 720:264")
+    return cover.crop(box).resize(size, Image.Resampling.LANCZOS)
+
+
+def layer_chat(base, patch):
+    """Transfer continuous motifs to the background where the patch must be clear."""
+    band = S["forbidden"]
+    middle = patch.crop(band)
+    if not middle.getchannel("A").getbbox():
+        return base, patch, None
+    original = (base, patch)
+    base, patch = base.copy(), patch.copy()
+    offset = tuple(S["patch"][i] + band[i] - S["background"][i] for i in (0, 1))
+    base.alpha_composite(middle, offset)
+    patch.paste((0, 0, 0, 0), band)
+    return base, patch, original
+
+
 def backdrop(cfg):
     size = SIZES["封面图"]
     if cfg.get("background"):
@@ -296,10 +327,8 @@ def render(cfg):
         bubble = read(cfg["bubble"])
         if bubble.size != SIZES["气泡挂件"]:
             raise ValueError("自定气泡挂件应为 480 × 384")
-        if bubble.getchannel("A").crop(S["forbidden"]).getbbox():
-            original["气泡原稿"] = bubble
-            bubble = constrain(bubble, (0, 0, 480, 96))
-            risks.append("气泡中间禁区有像素，已将图案适配至顶部")
+        if bubble.getchannel("A").getextrema()[0] != 0:
+            raise ValueError("气泡挂件需要透明背景")
     else:
         head = hero.crop(
             (0, 0, hero.width, int(hero.height * cfg.get("bubble_peek", 0.42)))
@@ -311,6 +340,11 @@ def render(cfg):
             lower_ornament(bubble, cfg["bottom"], cfg["bubble_bottom_box"], 312, 324)
         elif not cfg.get("bubble"):
             place(bubble, trim(read(cfg["bottom"])), (0, 312, 480, 384))
+    base = chat_cover(cfg, cover)
+    chat, patch, before = layer_chat(base, bubble)
+    if before:
+        original["气泡原稿"] = before
+        risks.append("已将挂件第 96–311 行移入气泡封面，位置和比例不变。请检查微信文字遮挡。")
     back = backdrop(cfg)
     db = cfg.get("detail_box", [30, 340, 927, 1240])
     if not 0 <= db[0] < db[2] <= 957 or not 0 <= db[1] < db[3] <= 1278:
@@ -321,7 +355,13 @@ def render(cfg):
         if back.getchannel("A").getextrema()[0] != 255:
             raise ValueError("独立详情整图须为不透明画面")
     return (
-        {"封面图": cover, "封面挂件": front, "气泡挂件": bubble, "红包详情图": back},
+        {
+            "封面图": cover,
+            "封面挂件": front,
+            "气泡封面": chat,
+            "气泡挂件": patch,
+            "红包详情图": back,
+        },
         risks,
         original,
     )

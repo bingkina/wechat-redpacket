@@ -9,7 +9,7 @@ def asset(name):
     return Image.open(ASSETS / (name + ".png")).convert("RGBA")
 
 
-def scenes(images, crop):
+def scenes(images):
     check_assets()
     base = Image.new("RGBA", S["frame"])
     base.alpha_composite(images["封面图"], S["cover"][:2])
@@ -21,18 +21,12 @@ def scenes(images, crop):
     views = {"整体造型": base.copy()}
     base.alpha_composite(asset("controls"))
     views["拆红包"] = base
-    if (
-        not (0 <= crop[0] < crop[2] <= 957 and 0 <= crop[1] < crop[3] <= 1278)
-        or abs((crop[2] - crop[0]) / (crop[3] - crop[1]) - 720 / 264) > 0.01
-    ):
-        raise ValueError("气泡取景须在封面内，宽高比约 720:264")
-    cut = images["封面图"].crop(crop).resize((720, 264), Image.Resampling.LANCZOS)
     for i, k in enumerate(["发送", "接收"]):
         chat = Image.new("RGBA", S["bubble"])
-        chat.alpha_composite(cut, S["background"][:2])
+        chat.alpha_composite(images["气泡封面"], S["background"][:2])
         chat.putalpha(
             ImageChops.multiply(
-                chat.getchannel("A"), asset("clip" + str(i)).getchannel("A")
+                chat.getchannel("A"), asset("clip" + str(i)).convert("L")
             )
         )
         chat.alpha_composite(asset("chat" + str(i)))
@@ -80,7 +74,11 @@ def board(items, title, cols, path, ft=None):
 
 def preview(folder, images, cfg, original):
     folder.mkdir()
-    views = scenes(images, cfg["crop"])
+    combined = Image.new("RGBA", S["bubble"])
+    combined.alpha_composite(images["气泡封面"], S["background"][:2])
+    combined.alpha_composite(images["气泡挂件"], S["patch"][:2])
+    combined.save(folder / "气泡合成.png")
+    views = scenes(images)
     for k, v in views.items():
         v.save(folder / (k + ".png"))
     board(views, "微信红包   /   静态封面预览", 3, folder / "总览.png", cfg.get("font"))
@@ -88,10 +86,11 @@ def preview(folder, images, cfg, original):
         pairs = {}
         for name, raw in original.items():
             if name == "气泡原稿":
-                old = scenes(dict(images, 气泡挂件=raw), cfg["crop"])["接收"]
+                base, patch = raw
+                old = scenes(dict(images, 气泡封面=base, 气泡挂件=patch))["接收"]
                 new = views["接收"]
             elif name == "腰封原稿":
-                old = scenes(dict(images, 封面挂件=raw), cfg["crop"])["拆红包"]
+                old = scenes(dict(images, 封面挂件=raw))["拆红包"]
                 new = views["拆红包"]
             else:
                 old, new = raw, views["拆红包"]

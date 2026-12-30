@@ -23,6 +23,7 @@ FILES = [
     "crest",
     "background",
     "decoration",
+    "bubble_cover",
     "bubble",
     "bottom",
     "cover_bottom",
@@ -122,16 +123,16 @@ def prepare(config):
         report = [
             "微信红包封面 · 本地文件检查",
             "模板 " + S["version"],
-            "平台预览及审核均未验证。仅上传 01 目录中的四个文件。",
+            "平台预览及审核均未验证。仅上传 01 目录中的五个文件。",
         ]
         for m in info.values():
             report.append(
                 f"{m['file']}  {m['size'][0]}×{m['size'][1]}  {m['bytes']} B  {m['state']}  {m['encoding'] or '无损'}"
             )
         report += [
-            "气泡取景（左上与右下，单位 px） "
-            + str(cfg["crop"])
-            + "，请在平台按预览调整。",
+            "气泡封面使用独立底图，居中等比裁切到 720×264。"
+            if cfg.get("bubble_cover")
+            else f"气泡封面从封面图取景 {cfg['crop']}，缩放到 720×264。",
             "检查头像、文字、边缘与详情裁切。人物肖像、商标或他人作品请准备证明。",
         ] + notes
         (out / "检查报告.txt").write_text("\n".join(report) + "\n")
@@ -178,7 +179,8 @@ def deliver(config, version, dest):
     data = json.loads((folder / "state.json").read_text())
     out = folder / "package"
     if (
-        signature(data) != version
+        set(data["meta"]) != set(SIZES)
+        or signature(data) != version
         or any(data[k] != v for k, v in source(config)[1].items())
         or manifest(out) != data["files"]
     ):

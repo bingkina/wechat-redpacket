@@ -31,6 +31,7 @@ def check_assets():
 SIZES = {
     "封面图": boxsize(S["cover"]),
     "封面挂件": tuple(S["frame"]),
+    "气泡封面": boxsize(S["background"]),
     "气泡挂件": boxsize(S["patch"]),
     "红包详情图": boxsize(S["cover"]),
 }
