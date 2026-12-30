@@ -18,16 +18,39 @@ class FrameTests(unittest.TestCase):
             (20, 155, 45, 1680),
             (1006, 155, 1030, 1680),
             (20, 1680, 1030, 1720),
+            (20, 1660, 100, 1680),
+            (950, 1660, 1030, 1680),
         ):
             self.frame.paste("gold", box)
 
     def test_thin_bottom_warns_even_with_large_corners_and_pendant(self):
         self.assertEqual(cover_bottom_notes(self.frame), [])
-        self.frame.paste((0, 0, 0, 0), (144, 1680, 909, 1690))
+        self.frame.paste((0, 0, 0, 0), (144, 1710, 909, 1720))
         self.frame.paste("gold", (490, 1650, 562, 1746))
         self.assertEqual(ornament_issues("封面挂件", self.frame), [])
         self.assertIn("30 px", cover_bottom_notes(self.frame)[0])
 
+
+    def test_connected_trim_must_cover_decoded_lower_edge(self):
+        for x, y, opacity in ((48, 1683, 0), (526, 1697, 254), (1004, 1680, 0),
+                              (300, 1686, 254)):
+            with self.subTest(x=x, y=y):
+                broken = self.frame.copy()
+                broken.putpixel((x, y), (255, 215, 0, opacity))
+                data = io.BytesIO()
+                broken.save(data, "PNG")
+                with Image.open(data) as decoded:
+                    issues = ornament_issues("封面挂件", decoded.convert("RGBA"))
+                self.assertIn(f"x={x}，y={y}", "".join(issues))
+
+    def test_plate_interior_and_outside_curve_can_remain_clear(self):
+        for xy in ((526, 1685), (48, 1697), (526, 1698)):
+            self.frame.putpixel(xy, (0, 0, 0, 0))
+        self.assertEqual(ornament_issues("封面挂件", self.frame), [])
+
+    def test_translucent_top_corner(self):
+        self.frame.putpixel((48, 114), (255, 215, 0, 254))
+        self.assertIn("左上角", "".join(ornament_issues("封面挂件", self.frame)))
 
     def test_outer_margin_is_allowed(self):
         self.assertEqual(ornament_issues("封面挂件", self.frame), [])
@@ -70,7 +93,7 @@ class FrameTests(unittest.TestCase):
     def test_each_path_is_required(self):
         for box, message in (
             ((0, 902, 48, 903), "左侧在 y=901"),
-            ((1005, 1668, 1053, 1669), "右侧在 y=1667"),
+            ((950, 1668, 1053, 1669), "右侧在 y=1667"),
             ((526, 0, 527, 155), "顶部未连通"),
             ((526, 1650, 527, 1746), "底部未连通"),
         ):

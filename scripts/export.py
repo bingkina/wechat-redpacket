@@ -115,7 +115,7 @@ def prepare(config):
             elif key == "封面挂件":
                 notes.extend(side_shape_notes(images[key]))
                 notes.extend(cover_bottom_notes(images[key]))
-                notes.append("封面挂件四边连通、两上角覆盖通过，请放大检查四角衔接是否自然")
+                notes.append("封面挂件四边连通、两上角和底边覆盖通过，请放大检查四角及底饰下方有无露红")
             else:
                 notes.extend(bubble_shape_notes(images[key]))
                 notes.append("气泡挂件上下装饰通过，请检查发送和接收视角")

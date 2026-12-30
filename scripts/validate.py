@@ -55,6 +55,7 @@ def exposed_corners(overlay):
 
 SIDE_END_Y = 1650
 COVER_BOTTOM_Y = 1698
+BOTTOM_INSET = 12
 left, top, right, _ = S["cover"]
 width, height = SIZES["封面挂件"]
 bw, bh = SIZES["气泡挂件"]
@@ -70,6 +71,23 @@ EDGE_REGIONS = {
         "下": (0, S["forbidden"][3], bw, bh),
     },
 }
+
+
+def bottom_coverage_issues(alpha):
+    """Follow the rounded lower edge of the template, including antialiasing."""
+    box = (left, SIDE_END_Y, right, COVER_BOTTOM_Y)
+    with Image.open(ASSETS / "belt.png") as belt:
+        plate = np.asarray(belt.getchannel("A").crop(box)) > 0
+    # Count from the last visible pixel in each column, not from the canvas edge.
+    depth = plate[::-1].cumsum(axis=0)[::-1]
+    gaps = plate & (depth <= BOTTOM_INSET) & (np.asarray(alpha.crop(box)) < 255)
+    ys, xs = np.nonzero(gaps)
+    if not xs.size:
+        return []
+    return [
+        f"封面挂件底边露底风险：下缘向内 {BOTTOM_INSET} px 内有 {xs.size} 个像素未完全覆盖"
+        f"（首处 x={left + xs[0]}，y={SIDE_END_Y + ys[0]}），请用不透明底饰包住两下角及中部接缝"
+    ]
 
 
 def flat_stretch(offsets, span):
@@ -170,11 +188,11 @@ def frame_issues(alpha):
 
 def ornament_issues(key, overlay):
     issues = []
+    alpha = overlay.getchannel("A")
     if key == "封面挂件":
         gaps = exposed_corners(overlay)
         if gaps:
             issues.append(f"封面挂件{gaps}未完全覆盖")
-    alpha = overlay.getchannel("A")
     missing = []
     for side, box in EDGE_REGIONS[key].items():
         # Ignore faint resampling halos and isolated specks.
@@ -182,8 +200,10 @@ def ornament_issues(key, overlay):
             missing.append(side)
     if missing:
         issues.append(key + "缺少可见装饰（" + "、".join(missing) + "）")
-    if key == "封面挂件" and not issues:
-        issues.extend(frame_issues(alpha))
+    if key == "封面挂件":
+        if not issues:
+            issues.extend(frame_issues(alpha))
+        issues.extend(bottom_coverage_issues(alpha))
     return issues
 
 
