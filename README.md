@@ -4,6 +4,18 @@
 
 **先预览，再确认导出。** 两张透明图就能试排。要导出，还需补齐封面四边和气泡上下装饰。脚本只在本地生成文件，不会登录微信或提交审核。
 
+## 效果预览
+
+以下为本地模拟效果，实际效果以微信预览为准。
+
+### 森林主题
+
+![森林主题红包六种场景预览](docs/images/forest-preview.png)
+
+### 新年主题
+
+![新年主题红包六种场景预览](docs/images/new-year-preview.png)
+
 ## 在助手中使用
 
 将仓库放在 Codex 的技能目录 `~/.codex/skills/wechat-redpacket`，确保助手使用的 Python 能导入 Pillow 和 NumPy。新开会话后可以这样说：
