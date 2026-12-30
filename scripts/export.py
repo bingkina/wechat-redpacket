@@ -27,11 +27,15 @@ FILES = [
     "bubble",
     "bottom",
     "cover_bottom",
+    "corner_left",
+    "corner_right",
     "detail_page",
     "font",
 ]
 OPTIONS = [
     "cover_bottom_box",
+    "corner_left_box",
+    "corner_right_box",
     "bubble_bottom_box",
     "edge_fit",
     "height",
@@ -119,6 +123,7 @@ def prepare(config):
             else:
                 notes.extend(bubble_shape_notes(images[key]))
                 notes.append("气泡挂件上下装饰通过，请检查发送和接收视角")
+        notes.append("请对照原始素材和下角检查.png，分别核对左右下角比例、裁切和接缝。")
         preview(out / "02-效果预览", images, cfg, original)
         report = [
             "微信红包封面 · 本地文件检查",

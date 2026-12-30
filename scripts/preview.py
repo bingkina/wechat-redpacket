@@ -72,6 +72,16 @@ def board(items, title, cols, path, ft=None):
     out.save(path)
 
 
+def corner_detail(view):
+    """Show both side-to-bottom joins at 2× without changing their proportions."""
+    w, h = 216, view.height - 1263
+    pair = Image.new("RGB", (2 * w + 12, h), "#EDE7DD")
+    for x, offset in ((0, 0), (view.width - w, w + 12)):
+        crop = view.crop((x, 1263, x + w, view.height))
+        pair.paste(crop, (offset, 0), crop.getchannel("A"))
+    return pair.resize((pair.width * 2, h * 2), Image.Resampling.NEAREST)
+
+
 def preview(folder, images, cfg, original):
     folder.mkdir()
     combined = Image.new("RGBA", S["bubble"])
@@ -79,6 +89,7 @@ def preview(folder, images, cfg, original):
     combined.alpha_composite(images["气泡挂件"], S["patch"][:2])
     combined.save(folder / "气泡合成.png")
     views = scenes(images)
+    corner_detail(views["整体造型"]).save(folder / "下角检查.png")
     for k, v in views.items():
         v.save(folder / (k + ".png"))
     board(views, "微信红包   /   静态封面预览", 3, folder / "总览.png", cfg.get("font"))

@@ -200,6 +200,25 @@ def lower_ornament(dst, path, box, start, seam):
     dst.alpha_composite(layer)
 
 
+def place_corners(art, cfg):
+    """Keep corner motifs out of band warping and belt masking."""
+    for key, left in (("corner_left", 0), ("corner_right", 909)):
+        box_key = key + "_box"
+        if not cfg.get(key):
+            if box_key in cfg:
+                raise ValueError(f"{box_key} 需要 {key} 素材")
+            continue
+        box = cfg.get(box_key, [left, 1450, left + 144, 1710])
+        if not (isinstance(box, list) and len(box) == 4
+                and all(type(v) is int for v in box)):
+            raise ValueError(f"{box_key} 需要四个整数坐标")
+        x, y, r, b = box
+        if not (left <= x < r <= left + 144 and 1263 <= y < b <= art.height):
+            raise ValueError(f"{box_key} 须在对应下角的 144 px 侧带内，且 y ≥ 1263")
+        tile = fit(trim(read(cfg[key])), r - x, b - y)
+        art.alpha_composite(tile, (x + (r - x - tile.width) // 2, b - tile.height))
+
+
 def render(cfg):
     for field in ("peek", "bubble_peek"):
         if not 0 < cfg.get(field, 0.42) <= 1:
@@ -311,6 +330,7 @@ def render(cfg):
             1650,
             COVER_BOTTOM_Y,
         )
+    place_corners(art, cfg)
     if art.getchannel("A").crop((189, 363, 863, 602)).getbbox():
         risks.append("图案与昵称或祝福语区域相交，请目检")
     # Assign each pixel to only one layer; curved corners and belt stay in overlay.
