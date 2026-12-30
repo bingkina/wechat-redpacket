@@ -71,6 +71,53 @@ EDGE_REGIONS = {
 }
 
 
+def flat_stretch(offsets, span):
+    """Locate the first long, nearly level section, ignoring sparse outliers."""
+    last = len(offsets) - span
+    if last < 0:
+        return None
+    for start in [*range(0, last, span // 8), last]:
+        low, high = np.percentile(offsets[start:start + span], [5, 95])
+        if high - low <= 6:
+            return start
+    return None
+
+
+def bubble_shape_notes(overlay):
+    band = np.asarray(overlay.getchannel("A").crop(EDGE_REGIONS["气泡挂件"]["下"])) > 48
+    # Scan upward from the bottom. Never join ornaments across transparent gaps.
+    boundaries = np.flatnonzero(np.diff(np.pad(band.any(axis=0), 1)))
+    for left_x, right_x in boundaries.reshape(-1, 2):
+        offsets = band[::-1, left_x:right_x].argmax(axis=0)
+        start = flat_stretch(offsets, 120)
+        if start is not None:
+            x = left_x + start
+            return [f"构图提醒：气泡挂件底部 x={x}–{x + 119} 外轮廓接近直线，建议增加下垂、回卷和翻面明暗"]
+    return []
+
+
+def side_shape_notes(overlay):
+    """Flag flat stretches of the decoded silhouette, independently of validity."""
+    notes = []
+    alpha = overlay.getchannel("A")
+    for side in ("左", "右"):
+        box = EDGE_REGIONS["封面挂件"][side]
+        band = np.asarray(alpha.crop(box)) > 48
+        if side == "右":
+            band = band[:, ::-1]
+        # Look from the outside in. Ignore occasional isolated specks or notches.
+        offsets = band.argmax(axis=1)
+        span = 480
+        start = flat_stretch(offsets, span)
+        if start is not None:
+            y = box[1] + start
+            notes.append(
+                f"构图提醒：封面挂件{side}侧 y={y}–{y + span - 1} 外轮廓接近直线，"
+                "建议用错落的凸起和收腰改变剪影，用叠压和明暗表现厚度"
+            )
+    return notes
+
+
 def frame_issues(alpha):
     """Follow each corner through its own side, without a detour via the other."""
     mid = width // 2

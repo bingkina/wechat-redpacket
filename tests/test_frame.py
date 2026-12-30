@@ -1,11 +1,12 @@
 """Regression checks for the decoded cover ornament."""
 
+import io
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from validate import SIZES, ornament_issues
+from validate import SIZES, ornament_issues, side_shape_notes, bubble_shape_notes, check
 from PIL import Image
 
 
@@ -22,6 +23,41 @@ class FrameTests(unittest.TestCase):
 
     def test_outer_margin_is_allowed(self):
         self.assertEqual(ornament_issues("封面挂件", self.frame), [])
+
+    def test_straight_sides_only_warn(self):
+        self.assertEqual(len(side_shape_notes(self.frame)), 2)
+        self.frame.paste("gold", (2, 870, 22, 871))
+        self.assertEqual(len(side_shape_notes(self.frame)), 2)
+
+    def test_independent_silhouettes(self):
+        for y in range(155, 1650, 240):
+            self.frame.paste("gold", (2, y, 22, y + 90))
+        notes = side_shape_notes(self.frame)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("右侧", notes[0])
+        for y in range(220, 1650, 240):
+            self.frame.paste("gold", (1028, y, 1050, y + 90))
+        self.assertEqual(side_shape_notes(self.frame), [])
+        self.assertEqual(ornament_issues("封面挂件", self.frame), [])
+
+    def test_bubble_bottom_shape(self):
+        bubble = Image.new("RGBA", SIZES["气泡挂件"])
+        bubble.paste("gold", (80, 312, 320, 360))
+        self.assertTrue(bubble_shape_notes(bubble))
+        bubble.paste((0, 0, 0, 0), (180, 312, 220, 360))
+        self.assertEqual(bubble_shape_notes(bubble), [])
+        for x in range(80, 320):
+            bubble.paste("gold", (x, 312, x + 1, 380 - abs(x - 200) // 3))
+        self.assertEqual(bubble_shape_notes(bubble), [])
+
+    def test_bubble_forbidden_rows(self):
+        for y in (96, 311):
+            bubble = Image.new("RGBA", SIZES["气泡挂件"])
+            bubble.putpixel((20, y), (255, 255, 255, 1))
+            data = io.BytesIO()
+            bubble.save(data, "PNG")
+            with self.assertRaisesRegex(ValueError, "禁区"):
+                check("气泡挂件", data.getvalue())
 
     def test_each_path_is_required(self):
         for box, message in (
