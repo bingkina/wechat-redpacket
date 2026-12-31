@@ -82,13 +82,24 @@ def corner_detail(view):
     return pair.resize((pair.width * 2, h * 2), Image.Resampling.NEAREST)
 
 
-def preview(folder, images, cfg, original):
+def gap_detail(view, gaps):
+    """Keep the unmarked composite alongside a pixel-aligned inspection copy."""
+    w, h = view.size
+    pair = Image.new("RGB", (2 * w + 12, h), "#EDE7DD")
+    for x in (0, w + 12):
+        pair.paste(view, (x, 0), view.getchannel("A"))
+    pair.paste("#00FFE5", (w + 12, 0, pair.width, h), Image.fromarray(gaps))
+    return pair
+
+
+def preview(folder, images, cfg, original, gaps):
     folder.mkdir()
     combined = Image.new("RGBA", S["bubble"])
     combined.alpha_composite(images["气泡封面"], S["background"][:2])
     combined.alpha_composite(images["气泡挂件"], S["patch"][:2])
     combined.save(folder / "气泡合成.png")
     views = scenes(images)
+    gap_detail(views["整体造型"], gaps).save(folder / "孔隙检查.png")
     corner_detail(views["整体造型"]).save(folder / "下角检查.png")
     for k, v in views.items():
         v.save(folder / (k + ".png"))

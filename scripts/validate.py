@@ -194,6 +194,56 @@ def side_shape_notes(overlay):
     return notes
 
 
+def frame_gaps(overlay):
+    """Locate sustained voids between strokes, including open-ended slits."""
+    alpha = np.asarray(overlay.getchannel("A"))
+    mask = np.zeros(alpha.shape, dtype=bool)
+    notes = []
+    for side, box in (
+        ("左", (0, 0, WAIST_CLEAR[0], height)),
+        ("右", (WAIST_CLEAR[2], 0, width, height)),
+        ("上", (0, 0, width, COVER_SPLIT_Y)),
+        ("下", (0, SIDE_END_Y, width, height)),
+    ):
+        x, y, r, b = box
+        band = alpha[y:b, x:r]
+        marks = mask[y:b, x:r]
+        # Scan across each rail, from the exterior toward the artwork.
+        if side in ("上", "下"):
+            band, marks = band.T, marks.T
+        if side in ("右", "下"):
+            band, marks = band[:, ::-1], marks[:, ::-1]
+        solid = band >= 192
+        before = np.maximum.accumulate(solid, axis=1)
+        after = np.maximum.accumulate(solid[:, ::-1], axis=1)[:, ::-1]
+        if side in ("左", "右"):
+            # The base itself can be the inner bank of a seam.
+            inset = left if side == "左" else width - right
+            after[COVER_SPLIT_Y:SIDE_END_Y, :inset] = True
+        void = (band <= 48) & before & after
+        # Follow sloping gaps by grouping adjacent scan lines, not fixed columns.
+        rows, edges = np.nonzero(np.diff(np.pad(void, ((0, 0), (1, 1))), axis=1))
+        rows = rows[::2]
+        starts, ends = edges[::2], edges[1::2]
+        wide = ends - starts >= 4
+        lines = np.zeros(len(band), dtype=bool)
+        lines[rows[wide]] = True
+        sustained = np.zeros_like(lines)
+        spans = []
+        for first, stop in np.flatnonzero(np.diff(np.pad(lines, 1))).reshape(-1, 2):
+            if stop - first < 12:
+                continue
+            sustained[first:stop] = True
+            spans.append(f"{first}–{stop - 1}")
+        selected = wide & sustained[rows]
+        for i, start, end in zip(rows[selected], starts[selected], ends[selected]):
+            marks[i, start:end] = True
+        if spans:
+            axis = "y" if side in ("左", "右") else "x"
+            notes.append(f"构图提醒：封面挂件{side}边疑似孔隙 {axis}=" + "、".join(spans))
+    return mask, notes
+
+
 def frame_issues(alpha):
     """Follow each corner through its own side, without a detour via the other."""
     mid = width // 2

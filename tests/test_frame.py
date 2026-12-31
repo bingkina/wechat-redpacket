@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from validate import SIZES, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, check
+from validate import frame_gaps, SIZES, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, check
 from PIL import Image
 
 
@@ -22,6 +22,50 @@ class FrameTests(unittest.TestCase):
             (950, 1660, 1030, 1680),
         ):
             self.frame.paste("gold", box)
+
+    def test_connected_gaps_on_all_four_sides(self):
+        for box, label in (
+            ((28, 1400, 32, 1412), "左边疑似孔隙 y=1400–1411"),
+            ((1014, 930, 1018, 942), "右边疑似孔隙 y=930–941"),
+            ((310, 93, 322, 97), "上边疑似孔隙 x=310–321"),
+            ((600, 1702, 612, 1706), "下边疑似孔隙 x=600–611"),
+        ):
+            with self.subTest(box=box):
+                broken = self.frame.copy()
+                broken.paste((0, 0, 0, 48), box)
+                self.assertEqual(ornament_issues("封面挂件", broken), [])
+                mask, notes = frame_gaps(broken)
+                self.assertIn(label, "".join(notes))
+                self.assertEqual(Image.fromarray(mask).getbbox(), box)
+                self.assertEqual(mask.sum(), 48)
+
+    def test_open_branch_and_plate_seam(self):
+        self.frame.paste("gold", (65, 1400, 75, 1470))
+        self.frame.paste("gold", (40, 1400, 75, 1410))
+        self.frame.paste((0, 0, 0, 0), (1006, 800, 1014, 860))
+        mask, notes = frame_gaps(self.frame)
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(mask[1430, 59])
+        self.assertTrue(mask[830, 1005])
+        self.assertFalse(mask[830, 1004])
+        self.assertFalse(mask[1430, 80])
+
+    def test_clear_center_margins_and_minor_notches(self):
+        self.frame.paste((0, 0, 0, 0), (30, 500, 33, 800))
+        self.frame.paste((0, 0, 0, 0), (30, 810, 37, 821))
+        mask, notes = frame_gaps(self.frame)
+        self.assertFalse(mask.any())
+        self.assertEqual(notes, [])
+
+    def test_gap_highlight_is_preview_only(self):
+        from preview import gap_detail
+        self.frame.paste((0, 0, 0, 0), (28, 400, 34, 440))
+        mask, _ = frame_gaps(self.frame)
+        view = self.frame.copy()
+        result = gap_detail(view, mask)
+        self.assertEqual(result.getpixel((30, 410)), (237, 231, 221))
+        self.assertEqual(result.getpixel((result.width - view.width + 30, 410)), (0, 255, 229))
+        self.assertEqual(view.getpixel((30, 410))[3], 0)
 
     def test_thin_bottom_warns_even_with_large_corners_and_pendant(self):
         self.assertEqual(cover_bottom_notes(self.frame), [])

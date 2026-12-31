@@ -11,7 +11,7 @@ from pathlib import Path
 from layout import WAIST_CUT, render
 from PIL import Image
 from preview import preview
-from validate import frame_guide, waist_notes
+from validate import frame_guide, frame_gaps, waist_notes
 from validate import ASSETS, SIZES, S, check, check_assets, digest, encode, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, EDGE_REGIONS
 
 FILES = [
@@ -130,7 +130,11 @@ def prepare(config):
                 notes.extend(bubble_shape_notes(images[key]))
                 notes.append("气泡挂件上下装饰通过，请检查发送和接收视角")
         notes.append("请对照原始素材和下角检查.png，分别核对左右下角比例、裁切和接缝。")
-        preview(out / "02-效果预览", images, cfg, original)
+        gaps, warnings = frame_gaps(images["封面挂件"])
+        notes.extend(warnings)
+        notes.append("必看孔隙检查.png：左为合成效果，右侧青色标出疑似孔隙。逐段复核四边，"
+                     "未标色处也要检查。非指定镂空出现明显露底、夹缝或断点，修复前不得确认或导出。")
+        preview(out / "02-效果预览", images, cfg, original, gaps)
         report = [
             "微信红包封面 · 本地文件检查",
             "模板 " + S["version"],
