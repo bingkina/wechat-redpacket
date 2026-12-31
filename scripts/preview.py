@@ -45,13 +45,16 @@ def board(items, title, cols, path, ft=None):
     rows = (len(items) + cols - 1) // cols
     out = Image.new("RGB", (cols * w + 48, rows * h + 134), "#F8F4EC")
     draw = ImageDraw.Draw(out)
-    draw.text((40, 28), title, font=font(36, ft), fill="#522719")
+    subtitle = "本地模拟   /   请核对轮廓、文字与裁切，实际效果以微信预览为准"
+    heading = font(36, ft, title + subtitle + "".join(items))
+    draw.text((40, 28), title, font=heading, fill="#522719")
     draw.text(
         (41, 82),
-        "本地模拟   /   请核对轮廓、文字与裁切，实际效果以微信预览为准",
-        font=font(19, ft),
+        subtitle,
+        font=heading.font_variant(size=19),
         fill="#855D4B",
     )
+    caption = heading.font_variant(size=23)
     for j, (k, v) in enumerate(items.items()):
         x = 24 + j % cols * w
         y = 128 + j // cols * h
@@ -61,7 +64,7 @@ def board(items, title, cols, path, ft=None):
             fill="#EDE7DD" if j % 2 == 0 else "#DFD9D0",
         )
         draw.text(
-            (x + w // 2, y + 38), k, font=font(23, ft), anchor="mm", fill="#522719"
+            (x + w // 2, y + 38), k, font=caption, anchor="mm", fill="#522719"
         )
         piece = fit(v, w - 52, h - 116)
         out.paste(

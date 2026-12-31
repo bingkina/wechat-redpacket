@@ -90,4 +90,10 @@ python scripts/export.py preview ../work/cat/design.json
 python scripts/export.py export ../work/cat/design.json --confirmed "已确认的版本号" --out ../work/cat/approved.zip
 ```
 
+报告标为“待复核”时，对照未裁母稿、孔隙检查和边缘检查，逐项核实疑似孔隙与腰封内缘直线。记录位置和结论，排除异常并获得用户确认后，导出须在 `--confirmed` 之外另加 `--reviewed`，两者填写同一预览版本号。自动硬裁和缺口仍禁止导出。旧缓存缺少命中项记录时重新预览。
+
+```bash
+python scripts/export.py export ../work/cat/design.json --confirmed "已确认的版本号" --reviewed "已确认的版本号" --out ../work/cat/approved.zip
+```
+
 输入或候选文件变化时重新预览、确认。不要修改缓存或跳过校验。

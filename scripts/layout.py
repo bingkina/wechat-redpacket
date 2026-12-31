@@ -36,7 +36,17 @@ def trim(im):
     return im.crop(bounds)
 
 
-def font(n, path=None):
+def supports_text(face, text):
+    # FreeType renders missing characters with the same .notdef glyph.
+    def glyph(char):
+        mask = face.getmask(char, mode="L")
+        return mask.size, bytes(mask)
+
+    missing = glyph("\U0010ffff")
+    return all(glyph(c) != missing for c in set(text) if not c.isspace())
+
+
+def font(n, path=None, text=""):
     for f in [
         path,
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
@@ -45,8 +55,13 @@ def font(n, path=None):
         "C:/Windows/Fonts/msyh.ttc",
     ]:
         if f and Path(f).is_file():
-            return ImageFont.truetype(str(f), n)
-    raise ValueError("请通过 font 指定中文字体文件")
+            try:
+                face = ImageFont.truetype(str(f), n)
+                if supports_text(face, text):
+                    return face
+            except OSError:
+                continue
+    raise ValueError(f"请通过 font 指定支持以下文字的中文字体文件：{text}")
 
 
 def fit(img, w, h):
@@ -311,7 +326,9 @@ def render(cfg):
     if cfg.get("label"):
         draw = ImageDraw.Draw(art)
         x, y = cfg.get("text_xy", [526, 690])
-        f = font(cfg.get("font_size", 54), cfg.get("font"))
+        f = font(cfg.get("font_size", 54), cfg.get("font"), cfg["label"])
+        if cfg.get("font") and str(f.path) != cfg["font"]:
+            risks.append("自定义字体不可用或缺字，祝福语已改用 " + str(f.path))
         rect = draw.textbbox((x, y), cfg["label"], font=f, anchor="mm")
         if rect[0] < 0 or rect[1] < 0 or rect[2] > art.width or rect[3] > art.height:
             raise ValueError("祝福语超出画布，请调整字号或位置")

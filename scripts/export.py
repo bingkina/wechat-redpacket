@@ -89,6 +89,11 @@ def manifest(folder):
     }
 
 
+def frame_review(overlay):
+    gaps, warnings = frame_gaps(overlay)
+    return gaps, waist_notes(overlay) + warnings
+
+
 def prepare(config):
     base = config.parent / ".wechat-redpacket"
     base.mkdir(exist_ok=True)
@@ -114,10 +119,8 @@ def prepare(config):
             with Image.open(upload / meta["file"]) as packed:
                 images[key] = packed.convert("RGBA")
         for key in EDGE_REGIONS:
-            if key == "封面挂件":
-                notes.extend(waist_notes(images[key]))
-                if cut:
-                    info[key]["state"] = "仅供对比"
+            if key == "封面挂件" and cut:
+                info[key]["state"] = "仅供对比"
             issues = ornament_issues(key, images[key])
             if issues:
                 info[key]["state"] = "仅供对比"
@@ -130,10 +133,14 @@ def prepare(config):
                 notes.extend(bubble_shape_notes(images[key]))
                 notes.append("气泡挂件上下装饰通过，请检查发送和接收视角")
         notes.append("请对照原始素材和下角检查.png，分别核对左右下角比例、裁切和接缝。")
-        gaps, warnings = frame_gaps(images["封面挂件"])
+        gaps, warnings = frame_review(images["封面挂件"])
         notes.extend(warnings)
         notes.append("必看孔隙检查.png：左为合成效果，右侧青色标出疑似孔隙。逐段复核四边，"
                      "未标色处也要检查。非指定镂空出现明显露底、夹缝或断点，修复前不得确认或导出。")
+        if warnings and all(m["state"] != "仅供对比" for m in info.values()):
+            info["封面挂件"]["state"] = "待复核"
+            notes.append("待复核：对照未裁母稿、孔隙检查.png 和边缘检查.png 逐项核实上述孔隙和腰封内缘。"
+                         "记录复核结论，确认无异常并获用户确认后，导出须另加 --reviewed 当前版本号。")
         preview(out / "02-效果预览", images, cfg, original, gaps)
         report = [
             "微信红包封面 · 本地文件检查",
@@ -154,7 +161,7 @@ def prepare(config):
         if source(config)[1] != state:
             raise ValueError("输入已改变，请重新预览")
         state.update(
-            files=manifest(out), meta=info, notes=notes, comparison=bool(original), waist_cut=cut
+            files=manifest(out), meta=info, notes=notes, comparison=bool(original), waist_cut=cut, frame_review=warnings
         )
         version = signature(state)
         target = base / version
@@ -181,7 +188,7 @@ def prepare(config):
         return version
 
 
-def deliver(config, version, dest):
+def deliver(config, version, dest, reviewed=None):
     base = config.parent / ".wechat-redpacket"
     if (
         not version.isalnum()
@@ -209,9 +216,20 @@ def deliver(config, version, dest):
     issues = []
     for key in EDGE_REGIONS:
         with Image.open(out / "01-上传素材" / data["meta"][key]["file"]) as overlay:
-            issues.extend(ornament_issues(key, overlay.convert("RGBA")))
+            rgba = overlay.convert("RGBA")
+            issues.extend(ornament_issues(key, rgba))
+            if key == "封面挂件":
+                cover = rgba
     if issues:
         raise ValueError("，".join(issues) + "，请补齐后重新预览确认")
+    _, warnings = frame_review(cover)
+    if warnings != data.get("frame_review", []):
+        raise ValueError("边框复核项已变化或旧版缺少记录，请重新预览确认")
+    if reviewed is not None and reviewed != version:
+        raise ValueError("复核版本与当前预览版本不一致")
+    if warnings and not reviewed:
+        raise ValueError("待复核：" + "，".join(warnings) +
+                         "。请对照母稿、孔隙检查和边缘检查，确认无异常后另加 --reviewed " + version)
     if dest.suffix.lower() != ".zip":
         raise ValueError("请指定新的 ZIP 文件名")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -235,6 +253,8 @@ if __name__ == "__main__":
     p = sub.add_parser("export")
     p.add_argument("config", type=Path)
     p.add_argument("--confirmed", required=True)
+    p.add_argument("--reviewed", metavar="VERSION",
+                   help="已逐项复核疑似孔隙和腰封内缘，填写当前预览版本号")
     p.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
@@ -247,6 +267,6 @@ if __name__ == "__main__":
         elif args.action == "preview":
             prepare(args.config.resolve())
         else:
-            deliver(args.config.resolve(), args.confirmed, args.out.resolve())
+            deliver(args.config.resolve(), args.confirmed, args.out.resolve(), args.reviewed)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
