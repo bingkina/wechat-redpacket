@@ -8,9 +8,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from layout import render
+from layout import WAIST_CUT, render
 from PIL import Image
 from preview import preview
+from validate import frame_guide, waist_notes
 from validate import ASSETS, SIZES, S, check, check_assets, digest, encode, ornament_issues, side_shape_notes, cover_bottom_notes, bubble_shape_notes, EDGE_REGIONS
 
 FILES = [
@@ -101,6 +102,7 @@ def prepare(config):
         masters = out / "03-高清母图"
         masters.mkdir()
         raw, notes, original = render(cfg)
+        cut = WAIST_CUT in original
         info = {}
         images = {}
         for key, im in raw.items():
@@ -112,6 +114,10 @@ def prepare(config):
             with Image.open(upload / meta["file"]) as packed:
                 images[key] = packed.convert("RGBA")
         for key in EDGE_REGIONS:
+            if key == "封面挂件":
+                notes.extend(waist_notes(images[key]))
+                if cut:
+                    info[key]["state"] = "仅供对比"
             issues = ornament_issues(key, images[key])
             if issues:
                 info[key]["state"] = "仅供对比"
@@ -144,7 +150,7 @@ def prepare(config):
         if source(config)[1] != state:
             raise ValueError("输入已改变，请重新预览")
         state.update(
-            files=manifest(out), meta=info, notes=notes, comparison=bool(original)
+            files=manifest(out), meta=info, notes=notes, comparison=bool(original), waist_cut=cut
         )
         version = signature(state)
         target = base / version
@@ -190,6 +196,9 @@ def deliver(config, version, dest):
         or manifest(out) != data["files"]
     ):
         raise ValueError("设计、原图或候选文件已变更，请重新预览确认")
+    # Legacy comparisons do not record which automatic adaptation was applied.
+    if data.get("waist_cut", data.get("comparison", True)):
+        raise ValueError("腰封硬裁或旧版适配记录未核实，请保留自然内弧并重新预览确认")
     for key in SIZES:
         check(key, (out / "01-上传素材" / data["meta"][key]["file"]).read_bytes())
     # Older cached previews may predate the corner and edge requirements.
@@ -217,6 +226,7 @@ def deliver(config, version, dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("guide", help="生成封面挂件定位参考图").add_argument("out", type=Path)
     sub.add_parser("preview").add_argument("config", type=Path)
     p = sub.add_parser("export")
     p.add_argument("config", type=Path)
@@ -224,7 +234,13 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
-        if args.action == "preview":
+        if args.action == "guide":
+            check_assets()
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with args.out.open("xb") as stream:
+                frame_guide().save(stream, "PNG")
+            print(args.out, "粉色留空，蓝色贯通，绿色完全覆盖。仅供定位，禁止叠入素材。")
+        elif args.action == "preview":
             prepare(args.config.resolve())
         else:
             deliver(args.config.resolve(), args.confirmed, args.out.resolve())

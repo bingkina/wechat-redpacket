@@ -54,6 +54,7 @@ def exposed_corners(overlay):
 
 
 SIDE_END_Y = 1650
+WAIST_CLEAR = (*S["waist"][:3], SIDE_END_Y)
 COVER_BOTTOM_Y = 1698
 BOTTOM_INSET = 12
 left, top, right, _ = S["cover"]
@@ -73,14 +74,56 @@ EDGE_REGIONS = {
 }
 
 
-def bottom_coverage_issues(alpha):
+def bottom_strip():
     """Follow the rounded lower edge of the template, including antialiasing."""
     box = (left, SIDE_END_Y, right, COVER_BOTTOM_Y)
     with Image.open(ASSETS / "belt.png") as belt:
         plate = np.asarray(belt.getchannel("A").crop(box)) > 0
     # Count from the last visible pixel in each column, not from the canvas edge.
     depth = plate[::-1].cumsum(axis=0)[::-1]
-    gaps = plate & (depth <= BOTTOM_INSET) & (np.asarray(alpha.crop(box)) < 255)
+    return box, plate & (depth <= BOTTOM_INSET)
+
+
+def frame_guide():
+    """Template coordinates only. Never composited into artwork."""
+    guide = Image.new("RGB", (width, height), "#fafafa")
+    for side in ("左", "右"):
+        guide.paste("#a4d6ff", EDGE_REGIONS["封面挂件"][side])
+    guide.paste("#ffb5bf", WAIST_CLEAR)
+    for x in (left, right - 80):
+        guide.paste("#008564", (x, top, x + 80, COVER_SPLIT_Y))
+    box, strip = bottom_strip()
+    guide.paste("#008564", box, Image.fromarray(strip))
+    return guide
+
+
+def waist_notes(overlay):
+    """Look from the clear area outward, independent of the outer silhouette."""
+    x, y, r, b = WAIST_CLEAR
+    a = np.asarray(overlay.getchannel("A")) > 48
+    notes = []
+    for side, band, axis, origin, span in (
+        ("左", a[y:b, :x][:, ::-1], "y", y, 160),
+        ("右", a[y:b, r:], "y", y, 160),
+        ("底", a[b:, x:r].T, "x", x, 320),
+    ):
+        offsets = band.argmax(axis=1)
+        # An empty scanline is a gap, never a straight edge.
+        offsets[~band.any(axis=1)] = -1
+        for start in range(len(offsets) - span + 1):
+            section = offsets[start:start + span]
+            if section.min() >= 0 and section.max() - section.min() <= 2:
+                notes.append(
+                    f"构图提醒：腰封{side}边内轮廓 {axis}={origin + start}–{origin + start + span - 1} "
+                    "接近直线，请对照母稿排查矩形硬裁，重画被切平的转折"
+                )
+                break
+    return notes
+
+
+def bottom_coverage_issues(alpha):
+    box, strip = bottom_strip()
+    gaps = strip & (np.asarray(alpha.crop(box)) < 255)
     ys, xs = np.nonzero(gaps)
     if not xs.size:
         return []

@@ -1,6 +1,6 @@
 """Render only decoded candidates, with local PSD UI layers confined to preview."""
 
-from layout import fit, font
+from layout import WAIST_CUT, fit, font
 from PIL import Image, ImageChops, ImageDraw
 from validate import ASSETS, S, check_assets
 
@@ -100,13 +100,14 @@ def preview(folder, images, cfg, original):
                 base, patch = raw
                 old = scenes(dict(images, 气泡封面=base, 气泡挂件=patch))["接收"]
                 new = views["接收"]
-            elif name == "腰封原稿":
+            elif name in ("腰封原稿", WAIST_CUT):
                 old = scenes(dict(images, 封面挂件=raw))["拆红包"]
                 new = views["拆红包"]
             else:
                 old, new = raw, views["拆红包"]
             pairs[name + " · 仅参考"] = old
-            pairs[name[:-2] + "适配 · 待确认"] = new
+            label = "硬裁演示 · 禁止导出" if name == WAIST_CUT else name[:-2] + "适配 · 见检查报告"
+            pairs[label] = new
         board(
             pairs,
             "越界对照   /   原稿与适配版",

@@ -3,9 +3,12 @@
 import io
 from pathlib import Path
 
-from validate import COVER_BOTTOM_Y, COVER_SPLIT_Y, PROFILE, SIZES, S  # isort: skip
+from validate import WAIST_CLEAR, COVER_BOTTOM_Y, COVER_SPLIT_Y, PROFILE, SIZES, S  # isort: skip
 import numpy as np  # isort: skip
 from PIL import Image, ImageCms, ImageColor, ImageDraw, ImageFont, ImageOps
+
+
+WAIST_CUT = "腰封硬裁原稿"
 
 
 def read(path):
@@ -315,13 +318,21 @@ def render(cfg):
         draw.text(
             (x, y), cfg["label"], font=f, anchor="mm", fill=cfg.get("ink", "#FFE9A5")
         )
-    if art.getchannel("A").crop((144, 1326, 909, 1650)).getbbox():
-        original["腰封原稿"] = art.copy()
-        if cfg.get("full"):
-            art.paste((0, 0, 0, 0), (144, 1326, 909, 1650))
+    overlap = art.getchannel("A").crop(WAIST_CLEAR).getbbox()
+    if overlap:
+        if cfg.get("full") or cfg.get("decoration"):
+            original[WAIST_CUT] = art.copy()
+            # A cutout illustrates the conflict only. Never release this rendering.
+            art.paste((0, 0, 0, 0), WAIST_CLEAR)
+            bounds = tuple(v + WAIST_CLEAR[i % 2] for i, v in enumerate(overlap))
+            risks.append(
+                f"仅供对比，禁止导出：腰封区原稿重叠范围 {bounds}，矩形清空仅演示影响。"
+                "回到原图调整主体位置或重画两侧与底饰内弧，保留透明余量后重新预览"
+            )
         else:
-            art = constrain(art, (0, 0, 1053, 1326))
-        risks.append("原稿进入腰封保守避让区，适配版已避开该区")
+            original["腰封原稿"] = art.copy()
+            art = constrain(art, (0, 0, 1053, WAIST_CLEAR[1]))
+            risks.append("原稿进入腰封保守避让区，已将主体和顶饰等比缩放至腰封上方")
     if cfg.get("cover_bottom"):
         lower_ornament(
             art,
