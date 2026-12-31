@@ -6,15 +6,15 @@
 
 ## 效果预览
 
-以下为本地模拟效果，实际效果以微信预览为准。
+每张图展示六个本地模拟场景，依次为整体造型、拆红包、发送、接收、详情展开前和详情展开后。实际效果以微信预览为准。
 
-### 森林主题
+### 图 1 · Link 森林寻宝
 
-![森林主题红包六种场景预览](docs/images/forest-preview.png)
+![Link 在林间打开宝箱，藤蔓环绕封面，枝叶从聊天气泡的右侧向上下延伸](docs/images/link-preview.png)
 
-### 新年主题
+### 图 2 · Roman 星月花园
 
-![新年主题红包六种场景预览](docs/images/new-year-preview.png)
+![Roman 三人在拱廊下读书，紫罗兰与蓝色绣球沿两侧展开，飘带跨过气泡上下沿](docs/images/roman-preview.png)
 
 ## 在助手中使用
 
